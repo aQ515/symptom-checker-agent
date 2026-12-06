@@ -30,7 +30,16 @@ body {
   padding: 9px 12px; margin: 3px 0; border-radius: 8px; font-size: 12px;
   color: #4a5058; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.session-item { display: flex; align-items: center; gap: 6px; }
 .session-item:hover { background: #f0f4ff; }
+.session-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.del-btn {
+  flex: 0 0 auto; width: 18px; height: 18px; line-height: 16px; padding: 0;
+  border: none; border-radius: 4px; background: transparent; color: #c2c8d2;
+  font-size: 14px; cursor: pointer; opacity: 0; transition: opacity .15s;
+}
+.session-item:hover .del-btn { opacity: 1; }
+.del-btn:hover { background: #fdeaea; color: #c94343; }
 .session-item.active { background: #e8f0ff; color: #2f6fed; }
 .empty { padding: 8px 12px; font-size: 12px; color: #b6bcc6; }
 .status {

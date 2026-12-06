@@ -153,6 +153,8 @@ async function send(text) {
     stage.value = ''
     if (!typing) streaming.value = false
     scrollBottom()
+    // 回答已写入后端历史，刷新会话列表让当前会话出现在侧栏
+    loadSessions()
   }
 }
 
@@ -194,15 +196,34 @@ async function openSession(id) {
   try {
     const r = await fetch('/history/' + id)
     const d = await r.json()
-    messages.value = (d.items || []).map((it) => ({
-      role: it.role || 'assistant',
-      content: it.content || it.report || '',
-      sources: it.sources || [],
-      status: 'done',
-      meta: {}
-    }))
+    const list = []
+    // 后端存的是 {q, a, ts, meta} 成对结构，展开成一轮对话的两条消息
+    for (const it of d.items || []) {
+      if (it.q) list.push({ role: 'user', content: it.q, sources: [], status: 'done', meta: {} })
+      list.push({
+        role: 'assistant',
+        content: it.a || '',
+        sources: (it.meta && it.meta.sources) || [],
+        status: 'done',
+        meta: { confidence: it.meta && it.meta.confidence, cached: it.meta && it.meta.cached }
+      })
+    }
+    messages.value = list
     scrollBottom()
   } catch (e) { messages.value = [] }
+}
+
+async function deleteSession(id, ev) {
+  if (ev) ev.stopPropagation()
+  if (!confirm('删除这个会话？删除后不可恢复')) return
+  try {
+    await fetch('/history/' + id, { method: 'DELETE' })
+  } catch (e) {
+    alert('删除失败：服务未响应')
+    return
+  }
+  if (id === sessionId.value) newChat()
+  await loadSessions()
 }
 
 async function checkHealth() {
@@ -233,12 +254,13 @@ onMounted(async () => {
       <div class="session-list">
         <div
           v-for="s in sessions"
-          :key="s.session_id || s"
+          :key="s.session_id"
           class="session-item"
           :class="{ active: s.session_id === sessionId }"
-          @click="openSession(s.session_id || s)"
+          @click="openSession(s.session_id)"
         >
-          {{ s.title || s.session_id || s }}
+          <span class="session-title">{{ s.title || s.session_id }}</span>
+          <button class="del-btn" title="删除会话" @click="deleteSession(s.session_id, $event)">×</button>
         </div>
         <p v-if="!sessions.length" class="empty">暂无会话记录</p>
       </div>

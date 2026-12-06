@@ -54,7 +54,15 @@ def clear(session_id: str):
 def list_sessions() -> list:
     with _lock:
         data = _load()
-        return [
-            {"session_id": sid, "count": len(items), "last_ts": items[-1]["ts"] if items else 0}
-            for sid, items in data.items()
-        ]
+        out = []
+        for sid, items in data.items():
+            first_q = (items[0].get("q") if items else "") or ""
+            out.append({
+                "session_id": sid,
+                "count": len(items),
+                "last_ts": items[-1]["ts"] if items else 0,
+                # 用首个问题当标题，比裸 session_id 好认
+                "title": (first_q[:18] + ("…" if len(first_q) > 18 else "")) or sid[:8],
+            })
+        out.sort(key=lambda x: x["last_ts"], reverse=True)
+        return out
