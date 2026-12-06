@@ -192,9 +192,12 @@ async def chat(req: ChatRequest):
         # 3. 流式吐报告（打字机效果）
         yield _sse("stage", {"name": "report", "msg": "正在生成报告…"})
         report = payload.get("report", "")
+        t_first_token = None  # 首字下发时间，用于统计首字延迟（TTFT）
         # 按小段切片：中文按 2 字一段，视觉上像打字机
         step = 2
         for i in range(0, len(report), step):
+            if t_first_token is None:
+                t_first_token = time.time()
             yield _sse("token", {"text": report[i:i + step]})
             await asyncio.sleep(settings.STREAM_CHUNK_DELAY)
 
@@ -210,6 +213,7 @@ async def chat(req: ChatRequest):
             "session_id": req.session_id,
             "cached": hit_cache,
             "elapsed_s": round(time.time() - t0, 2),
+            "ttft_s": round((t_first_token - t0), 2) if t_first_token else None,
             "sources": sources,
             "intent": payload.get("perception", {}).get("intent"),
             "confidence": payload.get("diagnosis", {}).get("confidence"),

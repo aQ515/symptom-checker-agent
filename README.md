@@ -244,6 +244,18 @@ event: done      data: {"engine":"langgraph","route":"graph","sources":[...],"el
 后端 `StreamingResponse` 按 2 字一片推送 `token` 事件；阶段事件让用户看到
 「理解 → 检索 → 生成」的进度，而不是干等 5 秒。前端用 `ReadableStream` 逐块解析。
 
+**实测延迟**（`done` 事件带 `ttft_s`；客户端逐块读 SSE 计时，n=6）：
+
+| 场景 | 首字延迟 | 端到端 |
+|---|---|---|
+| 未命中缓存 | 中位 **14.0s**（12.8–17.9s） | 中位 16.6s / P95 18.6s |
+| 命中缓存 | **0.01s** | 2.55s（受打字机节奏限制） |
+
+这条数据同时暴露了实现边界：**报告是整段生成完再切片推送的，不是 LLM 逐 token 流式**。
+首字延迟≈「感知 + 检索 + 诊断 + 报告」全流程耗时，用户先看到的进度来自 `stage` 事件。
+真流式（LLM `stream=True` 透传）列入下一步优化，改造点在 `agents/report.py` 的生成调用
+与 `backend/graph_flow.py` 的节点返回值。
+
 ### LangGraph 条件编排
 `backend/graph_flow.py` 用 `StateGraph` 定义 6 个节点 + 1 个条件边：
 - 感知节点后按意图路由：用药类 → RAG 分支，症状类 → Neo4j 分支，闲聊 → 直接对话
