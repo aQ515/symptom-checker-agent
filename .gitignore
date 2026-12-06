@@ -63,3 +63,4 @@ data_src/extracted.json
 data_src/entities_before.csv
 data_src/relations_before.csv
 data_src/eval_colloquial.csv
+frontend/dist-new/
