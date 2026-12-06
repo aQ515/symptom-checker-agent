@@ -56,3 +56,10 @@ README_FastAPI版.md
 
 # ---- Docker 运行时数据卷 ----
 docker/
+
+# ---- 图谱原始数据与抽取缓存（体积大，按 data/SOURCES.md 复现）----
+data_src/huatuo_test.jsonl
+data_src/extracted.json
+data_src/entities_before.csv
+data_src/relations_before.csv
+data_src/eval_colloquial.csv

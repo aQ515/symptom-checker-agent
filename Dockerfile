@@ -1,4 +1,11 @@
 # 医疗 AI 智能导诊与用药助手 · API 镜像
+FROM node:20-slim AS web
+WORKDIR /web
+COPY frontend/package*.json ./
+RUN npm install --registry=https://registry.npmmirror.com
+COPY frontend/ ./
+RUN npm run build
+
 FROM python:3.13-slim
 
 WORKDIR /app
@@ -13,6 +20,8 @@ RUN pip install --no-cache-dir -r requirements.txt \
     && pip install --no-cache-dir -r requirements-api.txt
 
 COPY . .
+# 前端构建产物由 API 直接托管（Vue3 版页面）
+COPY --from=web /web/dist ./frontend/dist
 
 EXPOSE 8002
 

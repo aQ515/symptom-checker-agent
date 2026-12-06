@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse, HTMLResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
@@ -49,12 +50,32 @@ class ChatRequest(BaseModel):
     use_cache: bool = True
 
 
+_BASE = os.path.dirname(os.path.abspath(__file__))
+_STATIC = os.path.join(_BASE, "static", "index.html")
+_DIST = os.path.join(os.path.dirname(_BASE), "frontend", "dist")
+
+
 @app.get("/")
 def index():
-    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "index.html")
-    if os.path.exists(path):
-        return FileResponse(path)
+    """优先返回 Vue3 构建产物；未构建时回退到单文件页面。"""
+    built = os.path.join(_DIST, "index.html")
+    if os.path.exists(built):
+        return FileResponse(built)
+    if os.path.exists(_STATIC):
+        return FileResponse(_STATIC)
     return HTMLResponse("<h1>医疗 AI 智能导诊与用药助手</h1><p>前端页面未找到</p>")
+
+
+@app.get("/legacy")
+def legacy_index():
+    """保留升级前的单文件页面，便于对比与回退。"""
+    if os.path.exists(_STATIC):
+        return FileResponse(_STATIC)
+    return HTMLResponse("<p>单文件页面已移除</p>")
+
+
+if os.path.isdir(os.path.join(_DIST, "assets")):
+    app.mount("/assets", StaticFiles(directory=os.path.join(_DIST, "assets")), name="assets")
 
 
 @app.get("/api/engine")

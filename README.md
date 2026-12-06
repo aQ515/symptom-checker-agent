@@ -1,14 +1,38 @@
 # 医疗 AI 智能导诊与用药助手
 
-面向症状自查与用药参考的问答系统：Neo4j 存疾病知识图谱，LangGraph 编排检索与诊断，
-FastAPI 提供 SSE 流式接口，Redis 缓存高频问答。
+症状自查与用药参考的问答系统：Neo4j 存疾病知识图谱（1177 节点 / 2279 关系），
+LangGraph 编排「感知 → 路由 → 检索 → 诊断 → 报告」，FastAPI 提供 SSE 流式接口，
+Vue3 前端负责流式渲染与会话管理，Redis 缓存高频问答。
+
+- 图谱：114 个疾病、347 个症状、353 个治疗方式，数据来自公开数据集，构建流程见 [data/SOURCES.md](data/SOURCES.md)
+- 评测：四组扰动测试的检索指标 + 幻觉率双模式对照，结果见 [评测结果](#五评测结果)
+- 前端：Vue3 + Vite，支持打字机流式输出、中断与重连、Markdown 渲染
 
 ---
 
 ## 一、架构
 
+```mermaid
+flowchart TD
+    U[浏览器 · Vue3 前端] -->|POST /chat · SSE| API[FastAPI]
+    API --> C{Redis 缓存}
+    C -->|命中| U
+    C -->|未命中| G[LangGraph StateGraph]
+    G --> P[perception 症状归一 / 意图识别]
+    P -->|症状类| GR[graph 检索]
+    P -->|用药类| RAG[RAG 用药问答]
+    P -->|闲聊| CH[直接对话]
+    GR --> D[diagnose 诊断]
+    RAG --> D
+    CH --> D
+    D --> R[report 报告 + 剂量护栏]
+    R --> U
+    GR <--> N[(Neo4j 疾病图谱)]
+    D -.降级.-> F[四角色流水线]
 ```
-浏览器（单文件页面，无构建步骤）
+
+```
+浏览器（Vue3 + Vite 构建产物，由 FastAPI 托管）
    │  POST /chat  (SSE)
    ▼
 FastAPI  ── 缓存层（Redis → 内存降级）
@@ -22,7 +46,7 @@ LangGraph StateGraph
                          diagnose → report → END
    │
    ▼
-Neo4j（疾病图谱） + 大模型（百炼 qwen-plus）
+Neo4j（1177 节点疾病图谱） + 大模型（百炼 qwen-plus）
 ```
 
 ---
@@ -109,7 +133,8 @@ cd C:\Users\86181\CodeBuddy\20260515101840\disease-diagnosis-agent
 .venv\Scripts\python.exe -m neo4j_tools.import_disease
 ```
 
-正常输出：`31 节点 / 42 关系`。
+正常输出：`疾病图谱节点 1177 个, 关系 2279 条`
+（1177 = 114 疾病 + 347 症状 + 353 治疗 + 186 预防 + 158 病因 + 19 科室）。
 
 ### 6. 启动服务
 
@@ -121,7 +146,17 @@ python -m uvicorn backend.main:app --host 0.0.0.0 --port 8002
 
 看到 `Uvicorn running on http://0.0.0.0:8002` 即成功。
 
-浏览器打开 **http://localhost:8002** —— 前端页面已内置在 FastAPI 里，不用再开前端服务。
+浏览器打开 **http://localhost:8002** —— Vue3 前端由 FastAPI 托管构建产物，不用单独起前端服务；
+旧版单文件页面仍保留在 `/legacy`。
+
+前端如需改动，进 `frontend/` 目录（开发时 Vite 把请求代理到 8002）：
+
+```bash
+cd frontend
+npm install
+npm run dev      # 开发服务器 http://localhost:5173
+npm run build    # 构建产物 dist/，由 FastAPI 直接托管
+```
 
 ### 7. 验证
 
@@ -210,17 +245,49 @@ LangGraph 不可用 → 回退原四角色流水线；
 
 ---
 
-## 五、已知限制
+## 五、评测结果
 
+测试集由图谱症状组合确定性生成（种子固定，可复现），四组扰动用于观察检索层在不同信息量下的表现；
+幻觉率用「纯大模型自由回答 vs 图谱清单约束」双模式对照，实体越界由模型抽取后比对图谱白名单统计。
+
+| 测试组 | 样本数 | Recall@3 | MRR@10 | 未命中 |
+|---|---|---|---|---|
+| 规范症状（3 个） | 80 | 100.0% | 0.981 | 0 |
+| 缺症状（2 个） | 80 | 100.0% | 0.929 | 0 |
+| 加干扰症状（4 个） | 80 | 100.0% | 0.981 | 0 |
+| 单症状（1 个） | 80 | 86.2% | 0.721 | 11 |
+| 图谱外实体提及率｜纯大模型自由回答 | 15 问 | 60.9%（117/192 实体） | — | — |
+| 图谱外实体提及率｜图谱清单约束 | 15 问 | 17.0%（24/141 实体） | — | — |
+
+复现：
+
+```bash
+python scripts/eval_graph.py build 80      # 构造四组测试集
+python scripts/eval_graph.py retrieve      # Recall@3 / MRR@10
+python scripts/eval_graph.py halluc 15     # 幻觉率双模式对照（消耗模型额度）
+python scripts/eval_graph.py report        # 汇总表格
+```
+
+**怎么读这张表**：规范症状组接近满分是预期内的——问题里的症状名与图谱节点完全一致，
+它衡量的是「排序层在已知实体下能否把正确疾病排到前面」，不是端到端识别能力。
+单症状组掉到 86% 更能说明问题：信息不足时排序层会漏，这也是实际使用中最常见的情形。
+幻觉率对照的差异来自「是否给疾病清单约束」，说明约束确实把回答收敛到了图谱覆盖范围内。
+
+---
+
+## 六、已知限制
+
+- **评测是闭集**：测试问题由图谱自身构造，症状名与节点一致；口语输入经感知层归一后才进检索，
+  端到端（含大模型实体抽取）的效果未单独度量；
+- 图谱由大模型从公开问答抽取，**未做循证医学审核**，仅用于检索与问答演示；
 - Redis 缓存按「问题文本 md5」做键，表述不同的同义问题不会命中（未做语义缓存）；
 - LangGraph 的 RAG 分支当前是 graph-backed 占位（项目未内置独立向量库），
   真正 RAG 在 `Medical-RAG-QA` 仓库；
-- 前端是单文件原生 HTML/CSS/JS，无构建步骤；
 - 未实现 MySQL 用户系统，会话历史存本地 JSON。
 
 ---
 
-## 六、目录
+## 七、目录
 
 ```
 backend/
@@ -230,7 +297,18 @@ backend/
 ├── cache.py         # Redis → 内存 缓存降级
 ├── history.py       # 会话历史（JSON）
 ├── config.py        # 配置
-└── static/index.html # 前端（聊天气泡 + 打字机 + 侧边栏历史）
+└── static/index.html # 旧版单文件页面（保留在 /legacy）
+frontend/            # Vue3 + Vite 前端（打字机 / 中断重连 / Markdown）
+├── src/App.vue      # 会话列表 + 流式渲染 + 重连
+├── src/style.css
+└── vite.config.js   # 开发代理到 8002，构建产物 dist/
+scripts/
+├── build_graph_from_huatuo.py  # 图谱构建：抽取 + 清洗
+├── eval_graph.py               # 检索指标 + 幻觉率评测
+└── scan_candidates.py          # 候选疾病主体统计
+data/
+├── disease_entities.csv / disease_relations.csv
+└── SOURCES.md       # 数据来源、清洗规则、规模与局限
 docker-compose.yml   # Neo4j + Redis + API 一键编排
 Dockerfile
 ```
