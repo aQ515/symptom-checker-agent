@@ -138,16 +138,27 @@ cd C:\Users\86181\CodeBuddy\20260515101840\disease-diagnosis-agent
 
 ### 6. 启动服务
 
-**还在刚才那个项目根目录的终端**，确认 `.venv` 已激活后执行：
+**还在刚才那个项目根目录的终端**（有 `backend` 文件夹的那层），用 `.venv` 里的解释器执行：
 
 ```powershell
-python -m uvicorn backend.main:app --host 0.0.0.0 --port 8002
+.venv\Scripts\python.exe -m uvicorn backend.main:app --host 0.0.0.0 --port 8002
 ```
 
-看到 `Uvicorn running on http://0.0.0.0:8002` 即成功。
+> 别直接写 `python -m uvicorn ...`：没激活虚拟环境时 `python` 指向系统解释器，
+> 会报 `ModuleNotFoundError: No module named 'uvicorn'`。
+> 想用短命令就先执行 `.venv\Scripts\activate`，提示符出现 `(.venv)` 后再用 `python`。
 
-浏览器打开 **http://localhost:8002** —— Vue3 前端由 FastAPI 托管构建产物，不用单独起前端服务；
+看到这两行即成功，**窗口不能关**（关掉服务就停）：
+
+```
+INFO:     Uvicorn running on http://0.0.0.0:8002 (Press CTRL+C to quit)
+INFO:     Application startup complete.
+```
+
+浏览器打开 **http://127.0.0.1:8002** —— Vue3 前端由 FastAPI 托管构建产物，不用单独起前端服务；
 旧版单文件页面仍保留在 `/legacy`。
+
+> `localhost:8002` 打不开但 `127.0.0.1:8002` 能开时，是浏览器先解析到了 IPv6 `[::1]`，直接用 IP 访问即可。
 
 前端如需改动，进 `frontend/` 目录（开发时 Vite 把请求代理到 8002）：
 
@@ -182,9 +193,12 @@ docker exec -it medical-agent-api python -m neo4j_tools.import_disease
 
 | 报错 | 原因 | 解决 |
 |---|---|---|
-| `Could not import module "backend.main"` | 在 Neo4j 的 bin 目录里执行了命令 | `cd` 到项目根目录再启动 |
-| `Address already in use` | 8002 端口被别的进程占用 | 停掉旧进程，或改用 `--port 8003` |
+| `ModuleNotFoundError: No module named 'uvicorn'` | 用了系统 `python`，不是项目 `.venv` | 改用 `.venv\Scripts\python.exe -m uvicorn ...`，或先 `.venv\Scripts\activate` |
+| `Could not import module "backend.main"` | 当前目录不是项目根目录（例如停在 Neo4j 的 bin 里） | `cd` 到项目根目录再启动 |
+| `Address already in use` | 8002 端口被别的进程占用 | `netstat -ano \| findstr :8002` 找到 PID 结束，或换 `--port 8003` |
+| 浏览器「无法访问此网站」但终端显示已启动 | 浏览器解析到 IPv6 `[::1]`，服务只监听 IPv4 | 改用 `http://127.0.0.1:8002` |
 | `[Security.Unauthorized]`（Neo4j） | `.env` 密码和 Neo4j 实际密码不一致 | 改 `.env` 的 `NEO4J_PASSWORD` |
+| `StoreLockException: store.lock ... locked by another process` | 已有 Neo4j 实例在跑，重复启动 | 关掉多余的 console 窗口（`Ctrl+C`），等端口释放再起 |
 | `401` / `Invalid API Key` | Key 无效或平台不匹配 | 检查 `.env` 的 Key 与模型名 |
 | `from versions: none` | pip 源连不上 | 加 `-i https://pypi.org/simple` |
 | `'ascii' codec can't encode` | 终端编码不支持中文 | `$env:PYTHONIOENCODING = "utf-8"` |
