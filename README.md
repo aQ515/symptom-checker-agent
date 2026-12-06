@@ -326,7 +326,7 @@ python scripts/eval_baseline.py            # 与「仅按命中症状数」基�
 - 图谱由大模型从公开问答抽取，**未做循证医学审核**，仅用于检索与问答演示；
 - Redis 缓存按「问题文本 md5」做键，表述不同的同义问题不会命中（未做语义缓存）；
 - LangGraph 的 RAG 分支当前是 graph-backed 占位（项目未内置独立向量库），
-  真正 RAG 在 `Medical-RAG-QA` 仓库；
+  真正 RAG 在 `multi-tenant-rag` 仓库；
 - 未实现 MySQL 用户系统，会话历史存本地 JSON。
 
 ---
@@ -408,7 +408,7 @@ Dockerfile
 ### 项目结构
 
 ```
-disease-diagnosis-agent/
+symptom-checker-agent/
 ├── config.py                  # 统一配置（从 .env 读取）
 ├── .env / .env.example
 ├── requirements.txt           # 核心依赖

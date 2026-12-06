@@ -74,7 +74,7 @@ def node_graph(state: AgentState) -> AgentState:
 
 
 def node_rag(state: AgentState) -> AgentState:
-    """药品相关走 RAG：复用 Medical-RAG-QA 的检索能力（若可用）。
+    """药品相关走 RAG：复用 multi-tenant-rag 的检索能力（若可用）。
     当前项目未内置该模块，降级为图谱 + 文本兜底，保证流程不断。"""
     t0 = time.time()
     try:
