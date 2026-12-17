@@ -49,8 +49,8 @@ db.sqlite3
 # ---- 运行时会话数据 ----
 backend/history.json
 
-# ---- v1 遗留目录（已由 backend 取代）----
-fastapi_app/
+# ---- 说明 ----
+# v1 遗留目录 fastapi_app/ 已删除，统一由 backend/ 提供服务。
 
 README_FastAPI版.md
 

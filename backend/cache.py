@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Optional
 
-from backend.config import settings
+from config import settings
 
 try:
     import redis as redis_lib

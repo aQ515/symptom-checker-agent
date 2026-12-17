@@ -1,6 +1,10 @@
 """带记忆的多轮对话链（会话隔离）。
 
 每个 session_id 一份独立记忆，多个用户可以同时使用而互不串话。
+
+【定位】仅供命令行入口 main.py 的「闲聊」场景使用（纯 LLM 对话，不查图谱）。
+HTTP 服务（backend.main）不走这里：它的闲聊由 graph_flow 的 node_chitchat 处理，
+会话历史统一存 backend/history.py。两套对话路径服务于不同入口，勿混用。
 """
 import os
 import sys

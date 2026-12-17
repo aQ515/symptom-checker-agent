@@ -2,6 +2,11 @@
 
 目前只有一个：疾病知识图谱检索工具 graph_search_tool。
 返回精简 JSON，控制 token 消耗。
+
+【定位】仅供「Agent 自主检索」模式使用：
+agents/pipeline.py 的 use_agent=True 分支 / diagnosis_agent.build_diagnosis_agent。
+默认路径不走工具——由 pipeline 先检索再把结果注入诊断（避免重复检索）。
+保留它是因为 Agent 模式确实在用，属可选实验路径，不是主流程。
 """
 import os
 import sys

@@ -33,7 +33,7 @@ from backend.pipeline import run_pipeline_safe
 from agents.report import guard_dosage
 from backend.cache import cache
 from backend import history
-from backend.config import settings
+from config import settings
 
 app = FastAPI(title="医疗 AI 智能导诊与用药助手", version="1.0")
 app.add_middleware(
@@ -80,7 +80,7 @@ if os.path.isdir(os.path.join(_DIST, "assets")):
 
 @app.get("/api/engine")
 def engine_info():
-    from backend.config import settings
+    from config import settings
     return {"configured": settings.AGENT_ENGINE, "langgraph_available": _langgraph_ok()}
 
 

@@ -12,7 +12,7 @@ from neo4j_tools.retriever import _empty_result
 
 def run_pipeline_safe(user_text: str, verbose: bool = False, engine: str = None) -> dict:
     """统一入口：按 engine 选 LangGraph 状态图或原四角色流水线。"""
-    from backend.config import settings
+    from config import settings
 
     engine = engine or settings.AGENT_ENGINE
     if engine == "langgraph":
@@ -26,7 +26,6 @@ def run_pipeline_safe(user_text: str, verbose: bool = False, engine: str = None)
             pass
 
     t0 = time.time()
-    query = perceive(user_text)
 
     try:
         from agents.pipeline import run_pipeline
@@ -35,6 +34,8 @@ def run_pipeline_safe(user_text: str, verbose: bool = False, engine: str = None)
         return result
     except Exception as e:
         # 图谱不可用：空检索结果继续走诊断 + 报告
+        # perceive 只在此降级分支需要，成功路径避免多烧一次大模型调用
+        query = perceive(user_text)
         empty = _empty_result(f"知识图谱暂不可用，已切换通用模式（{str(e)[:60]}）")
         diag = diagnose(user_text, retrieval=empty)
         report = generate_report(diag)

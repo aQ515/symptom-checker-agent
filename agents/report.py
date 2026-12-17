@@ -72,8 +72,6 @@ def generate_report(diagnosis: Dict) -> str:
     return guard_dosage(raw, diagnosis)
 
 
-def full_pipeline(user_text: str) -> str:
-    """便捷入口：一句话跑完诊断 + 报告。"""
-    from agents.diagnosis_agent import diagnose
-
-    return generate_report(diagnose(user_text))
+# 完整流水线的唯一编排入口是 backend/pipeline.py::run_pipeline_safe
+# （内部按 engine 选 graph_flow.run_graph 或 agents/pipeline.run_pipeline）。
+# 本模块只负责「诊断结论 → 报告」这一步，故已移除此前无人调用的 full_pipeline。

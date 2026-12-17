@@ -4,7 +4,7 @@ import os
 import threading
 from collections import defaultdict
 
-from backend.config import settings
+from config import settings
 
 _lock = threading.Lock()
 
