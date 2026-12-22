@@ -3,11 +3,14 @@
 启动：uvicorn backend.main:app --reload --port 8002
 
 接口：
-- POST /chat          SSE 流式问答（打字机效果）
-- GET  /history/{sid} 会话历史
-- DELETE /history/{sid} 清空会话
-- GET  /api/health    探活（neo4j / llm / cache）
-- GET  /              前端页面
+- POST /auth/login    登录签发 JWT（公开）
+- GET  /auth/me       校验 token 并回显当前用户（需鉴权）
+- POST /chat          SSE 流式问答（打字机效果，需鉴权）
+- GET  /history/{sid} 会话历史（需鉴权）
+- DELETE /history/{sid} 清空会话（需鉴权）
+- GET  /sessions      会话列表（需鉴权）
+- GET  /api/health    探活（neo4j / llm / cache，公开）
+- GET  /              前端页面（公开，登录页由前端渲染）
 
 实现说明：
 - SSE 流式：跑完流水线拿到结构化结果后，把 report 切片逐步推送；
@@ -23,7 +26,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.responses import StreamingResponse, HTMLResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -33,6 +36,7 @@ from backend.pipeline import run_pipeline_safe
 from agents.report import guard_dosage
 from backend.cache import cache
 from backend import history
+from backend import auth
 from config import settings
 
 app = FastAPI(title="医疗 AI 智能导诊与用药助手", version="1.0")
@@ -48,6 +52,26 @@ class ChatRequest(BaseModel):
     question: str
     session_id: str = "default"
     use_cache: bool = True
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+@app.post("/auth/login")
+def login(req: LoginRequest):
+    """登录：校验账号密码，签发 JWT。失败统一 401，不泄露账号是否存在。"""
+    if req.username != settings.AUTH_USERNAME or not auth.verify_password(req.password):
+        raise HTTPException(401, "用户名或密码错误")
+    token, expires_in = auth.create_access_token(req.username)
+    return {"access_token": token, "token_type": "bearer", "expires_in": expires_in}
+
+
+@app.get("/auth/me")
+def me(user: str = Depends(auth.current_user)):
+    """前端启动时用 token 换取当前用户，token 失效则返回 401 触发重新登录。"""
+    return {"username": user}
 
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
@@ -116,7 +140,7 @@ def _sse(event: str, data: dict) -> str:
 
 
 @app.post("/chat")
-async def chat(req: ChatRequest):
+async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
     if not req.question.strip():
         raise HTTPException(400, "问题不能为空")
 
@@ -243,18 +267,18 @@ async def chat(req: ChatRequest):
 
 
 @app.get("/history/{session_id}")
-def get_history(session_id: str):
+def get_history(session_id: str, user: str = Depends(auth.current_user)):
     return {"session_id": session_id, "items": history.get_history(session_id)}
 
 
 @app.delete("/history/{session_id}")
-def delete_history(session_id: str):
+def delete_history(session_id: str, user: str = Depends(auth.current_user)):
     history.clear(session_id)
     return {"ok": True, "session_id": session_id}
 
 
 @app.get("/sessions")
-def list_sessions():
+def list_sessions(user: str = Depends(auth.current_user)):
     return {"sessions": history.list_sessions()}
 
 

@@ -117,3 +117,23 @@ body {
 .send:disabled { background: #b9cdf5; cursor: not-allowed; }
 .stop { background: #fdeaea; color: #c94343; }
 .hint { padding: 0 10% 10px; background: #fff; font-size: 11px; color: #b6bcc6; text-align: center; }
+
+/* ---------- JWT 登录页 ---------- */
+.auth-screen { min-height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #eef3fb 0%, #dce8fb 100%); }
+.auth-card { width: 360px; background: #fff; border-radius: 16px; padding: 32px 30px; box-shadow: 0 12px 40px rgba(31,59,99,.14); text-align: center; }
+.auth-brand h1 { font-size: 19px; color: #1f3b63; margin: 0 0 4px; }
+.auth-brand p { font-size: 12px; color: #8b95a5; margin: 0 0 22px; }
+.auth-card h2 { font-size: 20px; color: #1f3b63; margin: 0 0 20px; }
+.auth-card label { display: block; text-align: left; font-size: 12px; color: #5b6472; margin: 12px 0 6px; }
+.auth-card input { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid #d8dee8; border-radius: 8px; font-size: 14px; outline: none; transition: border-color .2s; }
+.auth-card input:focus { border-color: #2f6fed; }
+.auth-error { color: #c94343; font-size: 12px; margin: 12px 0 0; }
+.auth-submit { width: 100%; margin-top: 20px; padding: 11px; border: none; border-radius: 8px; background: #2f6fed; color: #fff; font-size: 14px; cursor: pointer; }
+.auth-submit:disabled { background: #b9cdf5; cursor: not-allowed; }
+.auth-hint { font-size: 11px; color: #aab2bf; margin: 18px 0 0; }
+.auth-spinner { width: 34px; height: 34px; margin: 0 auto 16px; border: 3px solid #dce8fb; border-top-color: #2f6fed; border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.auth-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; margin: 4px 0 8px; font-size: 12px; color: #6b7686; }
+.auth-user { color: #5b6472; }
+.logout-btn { border: none; background: transparent; color: #2f6fed; font-size: 12px; cursor: pointer; padding: 2px 6px; }
+.logout-btn:hover { text-decoration: underline; }

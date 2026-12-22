@@ -8,6 +8,7 @@ export default defineConfig({
     proxy: {
       '/chat': 'http://127.0.0.1:8002',
       '/api': 'http://127.0.0.1:8002',
+      '/auth': 'http://127.0.0.1:8002',
       '/sessions': 'http://127.0.0.1:8002',
       '/history': 'http://127.0.0.1:8002'
     }

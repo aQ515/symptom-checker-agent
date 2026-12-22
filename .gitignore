@@ -64,3 +64,7 @@ data_src/entities_before.csv
 data_src/relations_before.csv
 data_src/eval_colloquial.csv
 frontend/dist-new/
+frontend/dist-old-bak/
+frontend/dist-preauth-bak/
+frontend/dist-auth-build/
+frontend/package-lock.json.tmp

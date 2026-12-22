@@ -51,6 +51,17 @@ class Settings:
     # pipeline（原四角色）/ langgraph（状态图编排）
     AGENT_ENGINE = os.getenv("AGENT_ENGINE", "langgraph")
 
+    # ---------- API：JWT 鉴权 ----------
+    # AUTH_ENABLED=0 可整体关闭鉴权，便于本地演示/压测平滑升级
+    AUTH_ENABLED = os.getenv("AUTH_ENABLED", "1") == "1"
+    JWT_SECRET = os.getenv("JWT_SECRET", "dev-only-change-me-in-production")
+    JWT_ALGORITHM = "HS256"
+    JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "720"))
+    # 演示账号：密码用 pbkdf2 哈希存储，不落明文（demo123）
+    AUTH_USERNAME = os.getenv("AUTH_USERNAME", "demo")
+    AUTH_PASSWORD_SALT = os.getenv("AUTH_PASSWORD_SALT", "sDOtQWrsSPOK/B61kk+nsg==")
+    AUTH_PASSWORD_HASH = os.getenv("AUTH_PASSWORD_HASH", "z+Yfd62jo7ebiftd9AepsoXu4a+pZllDlYvIHDT+qsg=")
+
 
 # 两个别名指向同一实例：config 供 neo4j_tools/tests，settings 供 backend
 settings = Settings()

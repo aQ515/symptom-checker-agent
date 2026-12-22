@@ -5,3 +5,4 @@ uvicorn[standard]
 redis
 httpx
 langgraph==0.6.11
+PyJWT

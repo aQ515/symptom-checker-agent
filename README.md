@@ -6,7 +6,8 @@ Vue3 前端负责流式渲染与会话管理，Redis 缓存高频问答。
 
 - 图谱：114 个疾病、347 个症状、353 个治疗方式，数据来自公开数据集，构建流程见 [data/SOURCES.md](data/SOURCES.md)
 - 评测：四组扰动测试的检索指标 + 幻觉率双模式对照，结果见 [评测结果](#五评测结果)
-- 前端：Vue3 + Vite，支持打字机流式输出、中断与重连、Markdown 渲染
+- 前端：Vue3 + TypeScript + Vite，支持打字机流式输出、中断与重连、Markdown 渲染
+- 鉴权：JWT（PyJWT / HS256）登录鉴权，密码 pbkdf2 加盐存储，受保护接口用依赖注入统一校验
 
 <img src="docs/demo.gif" width="880" alt="演示：症状提问 → 图谱检索 → SSE 流式报告 → 依据回溯">
 
@@ -211,14 +212,34 @@ docker exec -it medical-agent-api python -m neo4j_tools.import_disease
 
 ## 三、接口清单
 
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | `/chat` | **SSE 流式问答**，事件：`stage` / `token` / `done` / `error` |
-| GET | `/history/{sid}` | 会话历史 |
-| DELETE | `/history/{sid}` | 清空会话 |
-| GET | `/sessions` | 会话列表 |
-| GET | `/api/health` | 探活（neo4j / llm / cache / engine） |
-| GET | `/api/engine` | 当前 Agent 引擎与 LangGraph 可用性 |
+| 方法 | 路径 | 鉴权 | 说明 |
+|---|---|---|---|
+| POST | `/auth/login` | 公开 | 登录签发 JWT（演示账号 `demo` / `demo123`） |
+| GET | `/auth/me` | Bearer | 校验 token 并回显当前用户 |
+| POST | `/chat` | Bearer | **SSE 流式问答**，事件：`stage` / `token` / `done` / `error` |
+| GET | `/history/{sid}` | Bearer | 会话历史 |
+| DELETE | `/history/{sid}` | Bearer | 清空会话 |
+| GET | `/sessions` | Bearer | 会话列表 |
+| GET | `/api/health` | 公开 | 探活（neo4j / llm / cache / engine） |
+| GET | `/api/engine` | 公开 | 当前 Agent 引擎与 LangGraph 可用性 |
+
+### JWT 鉴权
+
+除探活与登录接口外，其余接口均需 `Authorization: Bearer <token>`。前端登录后把
+token 存 localStorage，请求统一由 `authFetch` 附加鉴权头，收到 401 自动回到登录页。
+
+- 签发：PyJWT + HS256，payload 含 `sub` / `iat` / `exp`，服务端无状态校验（不存 session）。
+- 密码：pbkdf2_hmac(sha256, salt, 100000) 派生哈希，常量时间比对，`.env` 不落明文。
+- 校验：FastAPI `Depends(current_user)` 统一注入，未登录返回 401 + `WWW-Authenticate`。
+- 关闭：`AUTH_ENABLED=0` 可整体关闭鉴权（本地演示/压测平滑升级）。
+
+`POST /auth/login` 请求体与响应：
+```json
+// 请求
+{"username": "demo", "password": "demo123"}
+// 响应
+{"access_token": "eyJhbGci...", "token_type": "bearer", "expires_in": 43200}
+```
 
 `POST /chat` 请求体：
 ```json
@@ -342,10 +363,10 @@ backend/
 ├── history.py       # 会话历史（JSON）
 ├── config.py        # 配置
 └── static/index.html # 旧版单文件页面（保留在 /legacy）
-frontend/            # Vue3 + Vite 前端（打字机 / 中断重连 / Markdown）
+frontend/            # Vue3 + TypeScript + Vite 前端（打字机 / 中断重连 / Markdown）
 ├── src/App.vue      # 会话列表 + 流式渲染 + 重连
 ├── src/style.css
-└── vite.config.js   # 开发代理到 8002，构建产物 dist/
+└── vite.config.ts   # 开发代理到 8002，构建产物 dist/
 scripts/
 ├── build_graph_from_huatuo.py  # 图谱构建：抽取 + 清洗
 ├── eval_graph.py               # 检索指标 + 幻觉率评测
