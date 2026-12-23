@@ -15,7 +15,7 @@ from langgraph.graph import StateGraph, END
 
 from agents.perception import perceive
 from agents.diagnosis_agent import diagnose
-from agents.report import generate_report
+from agents.report import stream_report
 from neo4j_tools.retriever import graph_retrieve, _empty_result
 
 
@@ -29,6 +29,7 @@ class AgentState(TypedDict, total=False):
     report: str
     timing: dict
     trace: list
+    on_token: Optional[object]  # 逐句回调：报告节点边生成边下发
 
 
 def _stamp(state: AgentState, step: str, t0: float):
@@ -108,7 +109,8 @@ def node_diagnose(state: AgentState) -> AgentState:
 
 def node_report(state: AgentState) -> AgentState:
     t0 = time.time()
-    state["report"] = generate_report(state["diagnosis"])
+    # 传了 on_token 就边生成边逐句下发；没传时仍是同步返回完整报告
+    state["report"] = stream_report(state["diagnosis"], on_sentence=state.get("on_token"))
     _stamp(state, "report", t0)
     return state
 
@@ -142,11 +144,12 @@ def build_graph():
 app = build_graph()
 
 
-def run_graph(question: str) -> dict:
+def run_graph(question: str, on_token=None) -> dict:
     t0 = time.time()
     final = app.invoke({
         "question": question,
         "trace": [],
+        "on_token": on_token,
     })
     return {
         "input": question,

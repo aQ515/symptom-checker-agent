@@ -13,10 +13,11 @@
 - GET  /              前端页面（公开，登录页由前端渲染）
 
 实现说明：
-- SSE 流式：跑完流水线拿到结构化结果后，把 report 切片逐步推送；
-  各阶段单独发事件，前端可显示进度。
-- 缓存命中时直接返回历史答案，跳过 Agent 流水线。
-- 剂量护栏在流式输出前处理完毕。
+- SSE 真流式：报告节点用 llm.stream() 逐句生成，按句过剂量护栏后
+  经线程安全队列实时下发 token，不必等整条流水线跑完；
+  各阶段单独发 stage 事件，前端可显示进度。
+- 缓存命中时直接回放历史答案，跳过 Agent 流水线。
+- 剂量护栏在每句下发前处理，避免剂量表达式被 token 边界切断。
 """
 import asyncio
 import json
@@ -33,7 +34,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from backend.pipeline import run_pipeline_safe
-from agents.report import guard_dosage
 from backend.cache import cache
 from backend import history
 from backend import auth
@@ -149,8 +149,10 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
         hit_cache = False
         payload = None
         engine_meta = {}
+        t_first_token = None  # 真 TTFT：第一个 token 下发时间
+        retrieval_detail = None
 
-        # 1. 缓存命中：直接吐历史答案
+        # 1. 缓存命中：直接吐历史答案（前端 pump 会做打字机效果）
         if req.use_cache:
             cached = cache.get(req.question)
             if cached:
@@ -158,15 +160,41 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
                 payload = cached
                 yield _sse("stage", {"name": "cache", "msg": "命中缓存，秒级返回"})
 
-        # 2. 未命中：跑完整 Agent 流水线（放到线程里，避免阻塞事件循环）
+        # 2. 未命中：流水线放线程执行，报告节点边生成边把句子投递到队列
         if payload is None:
-            yield _sse("stage", {"name": "perception", "msg": "正在理解你的问题…"})
-            try:
-                result = await asyncio.to_thread(run_pipeline_safe, req.question)
-            except Exception as e:
-                # 降级：数据库/模型任一不可用时，不直接断流（前端会卡住），
-                # 而是吐出 error 事件 + 可读提示，让前端能收尾。
-                msg = str(e).replace("\n", " ")[:160]
+            yield _sse("stage", {"name": "perception", "msg": "正在理解你的问题并检索图谱…"})
+            loop = asyncio.get_running_loop()
+            queue: asyncio.Queue = asyncio.Queue()
+            _END = object()
+            box = {}
+
+            def emit(sentence: str):
+                # 工作线程 → 事件循环，必须 call_soon_threadsafe
+                loop.call_soon_threadsafe(queue.put_nowait, ("token", sentence))
+
+            def work():
+                try:
+                    box["result"] = run_pipeline_safe(req.question, on_token=emit)
+                except Exception as e:
+                    box["error"] = e
+                finally:
+                    loop.call_soon_threadsafe(queue.put_nowait, (_END, None))
+
+            task = asyncio.create_task(asyncio.to_thread(work))
+
+            # 队列里来一句就立刻下发一句，不等整条流水线结束
+            while True:
+                kind, text = await queue.get()
+                if kind is _END:
+                    break
+                if t_first_token is None:
+                    t_first_token = time.time()
+                    yield _sse("stage", {"name": "report", "msg": "正在生成报告…"})
+                yield _sse("token", {"text": text})
+            await task
+
+            if "error" in box:
+                msg = str(box["error"]).replace("\n", " ")[:160]
                 yield _sse("error", {"msg": "服务暂时不可用", "detail": msg})
                 yield _sse("done", {
                     "session_id": req.session_id,
@@ -179,6 +207,7 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
                 })
                 return
 
+            result = box["result"]
             engine_meta = {
                 "engine": result.get("engine", "pipeline"),
                 "route": result.get("route"),
@@ -189,19 +218,17 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
             diag = result.get("diagnosis", {})
             report = result.get("report", "")
 
-            # 保险：流式前再过一次剂量护栏
-            report = guard_dosage(report, retrieval)
-
-            yield _sse("stage", {
-                "name": "retrieval",
-                "msg": f"检索 {'命中' if retrieval.get('hit') else '未命中'} 图谱",
-                "detail": {
-                    "intent": perception.get("intent"),
-                    "mode": retrieval.get("mode"),
-                    "disease": (retrieval.get("disease") or {}).get("name"),
-                    "confidence": diag.get("confidence"),
-                },
-            })
+            # 检索发生在报告之前，若此时再补发 retrieval stage 会破坏事件时序；
+            # detail 随 done 回传，前端进度只依赖 stage.msg。
+            retrieved_hit = retrieval.get("hit")
+            retrieval_detail = {
+                "hit": retrieved_hit,
+                "msg": f"检索 {'命中' if retrieved_hit else '未命中'} 图谱",
+                "intent": perception.get("intent"),
+                "mode": retrieval.get("mode"),
+                "disease": (retrieval.get("disease") or {}).get("name"),
+                "confidence": diag.get("confidence"),
+            }
 
             payload = {
                 "report": report,
@@ -212,20 +239,15 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
                 "degraded": result.get("degraded", False),
             }
             cache.set(req.question, payload)
-
-        # 3. 流式吐报告（打字机效果）
-        yield _sse("stage", {"name": "report", "msg": "正在生成报告…"})
-        report = payload.get("report", "")
-        t_first_token = None  # 首字下发时间，用于统计首字延迟（TTFT）
-        # 按小段切片：中文按 2 字一段，视觉上像打字机
-        step = 2
-        for i in range(0, len(report), step):
+        else:
+            # 缓存回放：整段一次下发，由前端 pump 逐字显示
             if t_first_token is None:
                 t_first_token = time.time()
-            yield _sse("token", {"text": report[i:i + step]})
-            await asyncio.sleep(settings.STREAM_CHUNK_DELAY)
+            yield _sse("token", {"text": payload.get("report", "")})
 
-        # 4. 完成事件：带元数据和来源
+        report = payload.get("report", "")
+
+        # 3. 完成事件：带元数据和来源
         sources = []
         d = (payload.get("retrieval", {}).get("disease") or {})
         if d.get("name"):
@@ -246,6 +268,7 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
             "engine": engine_meta.get("engine", "pipeline"),
             "route": engine_meta.get("route"),
             "trace": engine_meta.get("trace"),
+            "retrieval_detail": retrieval_detail,
         }
         yield _sse("done", final)
 

@@ -11,11 +11,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from agents.perception import perceive
 from agents.diagnosis_agent import diagnose
-from agents.report import generate_report
+from agents.report import stream_report
 from neo4j_tools.retriever import graph_retrieve
 
 
-def run_pipeline(user_text: str, verbose: bool = False, use_agent: bool = False) -> dict:
+def run_pipeline(user_text: str, verbose: bool = False, use_agent: bool = False,
+                 on_token=None) -> dict:
     """跑完整四角色流水线，返回结构化结果（含各阶段耗时）。"""
     t0 = time.time()
     # 1. 感知：意图 + 实体
@@ -27,8 +28,8 @@ def run_pipeline(user_text: str, verbose: bool = False, use_agent: bool = False)
     # 3. 诊断：把检索结果作为事实交给大模型推理（不重复检索）
     diag = diagnose(user_text, retrieval=None if use_agent else graph_data)
     t3 = time.time()
-    # 4. 报告
-    report = generate_report(diag)
+    # 4. 报告（流式：逐句回调下发）
+    report = stream_report(diag, on_sentence=on_token)
     t4 = time.time()
 
     result = {

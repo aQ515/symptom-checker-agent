@@ -44,9 +44,6 @@ class Settings:
     HISTORY_FILE = os.path.join(_ROOT, "backend", "history.json")
     HISTORY_MAX = int(os.getenv("HISTORY_MAX", "50"))
 
-    # ---------- API：流式输出 ----------
-    STREAM_CHUNK_DELAY = float(os.getenv("STREAM_CHUNK_DELAY", "0.012"))
-
     # ---------- API：Agent 引擎 ----------
     # pipeline（原四角色）/ langgraph（状态图编排）
     AGENT_ENGINE = os.getenv("AGENT_ENGINE", "langgraph")

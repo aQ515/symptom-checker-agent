@@ -248,34 +248,44 @@ token 存 localStorage，请求统一由 `authFetch` 附加鉴权头，收到 40
 
 SSE 事件流示例：
 ```
-event: stage     data: {"name":"perception","msg":"正在理解你的问题…"}
-event: stage     data: {"name":"retrieval","msg":"检索 命中 图谱","detail":{...}}
+event: stage     data: {"name":"perception","msg":"正在理解你的问题并检索图谱…"}
 event: stage     data: {"name":"report","msg":"正在生成报告…"}
-event: token     data: {"text":"1."}
-event: token     data: {"text":" 诊断结论"}
-...（逐字流式）
-event: done      data: {"engine":"langgraph","route":"graph","sources":[...],"elapsed_s":4.2}
+event: token     data: {"text":"诊断结论：考虑2型糖尿病。"}
+event: token     data: {"text":"处理建议：就诊内分泌科。"}
+event: token     data: {"text":"风险提示：请遵医嘱。"}
+event: done      data: {"engine":"langgraph","route":"neo4j","sources":[...],"ttft_s":...,"retrieval_detail":{...},"elapsed_s":...}
 ```
+`token` 按整句下发，前端 `pump()` 再以 16ms / 2 字做逐字打字机渲染。
 
 ---
 
 ## 四、核心实现
 
-### SSE 流式打字机
-后端 `StreamingResponse` 按 2 字一片推送 `token` 事件；阶段事件让用户看到
-「理解 → 检索 → 生成」的进度，而不是干等 5 秒。前端用 `ReadableStream` 逐块解析。
+### SSE 真流式输出
+报告节点用 `llm.stream()` 逐块生成，**按整句**过剂量护栏后立刻下发，不必等整条
+流水线跑完；感知 / 检索 / 诊断产出的是结构化数据，本来就不展示给用户。
 
-**实测延迟**（`done` 事件带 `ttft_s`；客户端逐块读 SSE 计时，n=6）：
+链路：`agents/report.py::stream_report` → `on_sentence` 回调 →
+`AgentState.on_token` → `run_pipeline_safe` 透传 → `/chat` 里
+`loop.call_soon_threadsafe` 投递进 `asyncio.Queue` → SSE `token` 事件。
+流水线在 `asyncio.to_thread` 里跑，不阻塞事件循环；回调由工作线程调用，
+所以用 `call_soon_threadsafe` 跨线程投递。
+
+流式护栏：剂量表达式可能被 token 边界切成 `50` + `0mg`，因此不能逐 token
+下发再校验。这里按句末标点（`。！？；\n`）flush，在完整句子上执行
+`DOSAGE_RE` 替换，兼顾真流式与医疗场景的剂量安全。
+
+改造前的实测基线（切片回放实现，`done` 事件带 `ttft_s`，客户端逐块计时，n=6）：
 
 | 场景 | 首字延迟 | 端到端 |
 |---|---|---|
 | 未命中缓存 | 中位 **14.0s**（12.8–17.9s） | 中位 16.6s / P95 18.6s |
 | 命中缓存 | **0.01s** | 2.55s（受打字机节奏限制） |
 
-这条数据同时暴露了实现边界：**报告是整段生成完再切片推送的，不是 LLM 逐 token 流式**。
-首字延迟≈「感知 + 检索 + 诊断 + 报告」全流程耗时，用户先看到的进度来自 `stage` 事件。
-真流式（LLM `stream=True` 透传）列入下一步优化，改造点在 `agents/report.py` 的生成调用
-与 `backend/graph_flow.py` 的节点返回值。
+当时报告整段生成完再按 2 字切片推送，首字延迟≈全流程耗时。改为真流式后，
+首字延迟降到「感知 + 检索 + 诊断 + 报告第一句」；**改造后尚未做真实 LLM
+端到端计时**（需 API Key 与 Neo4j），现有验证为 mock LLM 的链路时序测试，
+不以此冒充线上延迟数据。
 
 ### LangGraph 条件编排
 `backend/graph_flow.py` 用 `StateGraph` 定义 6 个节点 + 1 个条件边：

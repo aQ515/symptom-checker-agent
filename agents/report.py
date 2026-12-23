@@ -45,31 +45,86 @@ DOSAGE_RE = re.compile(
 SAFE_REPLACEMENT = "具体用量请遵医嘱"
 
 
+def _replace_dosage(text: str, source_text: str, replaced: list) -> str:
+    """剂量替换的原子操作，供全量护栏与流式护栏共用。"""
+    def _sub(m):
+        chunk = m.group(0)
+        # 图谱里本来就有（如「每日食盐摄入控制在5克以下」）→ 保留
+        if chunk in source_text:
+            return chunk
+        replaced.append(chunk)
+        return SAFE_REPLACEMENT
+
+    return DOSAGE_RE.sub(_sub, text)
+
+
 def guard_dosage(report: str, source: Dict) -> str:
     """把模型编出来的剂量替换掉：只保留图谱原文里确实出现过的数字描述。"""
     source_text = json.dumps(source, ensure_ascii=False)
-    replaced = []
-
-    def _sub(m):
-        text = m.group(0)
-        # 图谱里本来就有（如「每日食盐摄入控制在5克以下」）→ 保留
-        if text in source_text:
-            return text
-        replaced.append(text)
-        return SAFE_REPLACEMENT
-
-    out = DOSAGE_RE.sub(_sub, report)
+    replaced: list = []
+    out = _replace_dosage(report, source_text, replaced)
     if replaced:
         out += f"\n\n（注：报告中 {len(replaced)} 处具体用量未见于知识图谱，已替换为「{SAFE_REPLACEMENT}」。）"
     return out
 
 
+# 句末边界：按整句 flush 后再过护栏，剂量表达式不会在 token 边界被切断
+_SENTENCE_END = re.compile(r"[。！？；\n]")
+
+
 def generate_report(diagnosis: Dict) -> str:
-    """生成可读报告（含剂量护栏）。"""
+    """生成可读报告（一次性，CLI / 非流式路径用）。"""
     llm = get_llm()
     payload = json.dumps(diagnosis, ensure_ascii=False)
     raw = llm.predict(REPORT_PROMPT.format(diagnosis=payload))
     return guard_dosage(raw, diagnosis)
+
+
+def stream_report(diagnosis: Dict, on_sentence=None) -> str:
+    """流式生成报告：LLM 边生成，按整句过剂量护栏后立刻回调下发。
+
+    与 generate_report 的区别：
+    - 用 llm.stream() 逐块拿输出，而不是 llm.predict() 等全文生成完；
+    - 每凑齐一句就调用 on_sentence(句子)，调用方可直接转成 SSE token；
+    - 护栏在整句上执行，避免 "500mg" 被 token 边界切成 "50"+"0mg" 而漏检；
+    - 返回拼接后的完整报告，供缓存与 done 事件元数据使用。
+
+    on_sentence 由工作线程调用，实现方需自行保证线程安全（main.py 用
+    loop.call_soon_threadsafe + asyncio.Queue 投递）。
+    """
+    llm = get_llm()
+    payload = json.dumps(diagnosis, ensure_ascii=False)
+    source_text = payload
+    replaced: list = []
+    buf = ""
+    full = ""
+
+    def emit(text: str):
+        nonlocal full
+        if not text:
+            return
+        full += text
+        if on_sentence:
+            on_sentence(text)
+
+    for chunk in llm.stream(REPORT_PROMPT.format(diagnosis=payload)):
+        piece = chunk.content if hasattr(chunk, "content") else str(chunk)
+        if not piece:
+            continue
+        buf += piece
+        ends = [m.end() for m in _SENTENCE_END.finditer(buf)]
+        if not ends:
+            continue
+        # 把已完整的句子全部 flush，尾部残余留在 buf 等下一块
+        cut = ends[-1]
+        sentence, buf = buf[:cut], buf[cut:]
+        emit(_replace_dosage(sentence, source_text, replaced))
+
+    if buf:
+        emit(_replace_dosage(buf, source_text, replaced))
+    if replaced:
+        emit(f"\n\n（注：报告中 {len(replaced)} 处具体用量未见于知识图谱，已替换为「{SAFE_REPLACEMENT}」。）")
+    return full
 
 
 # 完整流水线的唯一编排入口是 backend/pipeline.py::run_pipeline_safe
