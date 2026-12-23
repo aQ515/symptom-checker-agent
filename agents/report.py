@@ -115,10 +115,13 @@ def stream_report(diagnosis: Dict, on_sentence=None) -> str:
         ends = [m.end() for m in _SENTENCE_END.finditer(buf)]
         if not ends:
             continue
-        # 把已完整的句子全部 flush，尾部残余留在 buf 等下一块
-        cut = ends[-1]
-        sentence, buf = buf[:cut], buf[cut:]
-        emit(_replace_dosage(sentence, source_text, replaced))
+        # 逐句下发：即使上游一次返回包含多句的大 chunk，也不能把
+        # 多句合并成一个 token 事件（否则前端会「一口气」刷出一整段）。
+        start = 0
+        for cut in ends:
+            emit(_replace_dosage(buf[start:cut], source_text, replaced))
+            start = cut
+        buf = buf[start:]  # 尾部残余等下一块
 
     if buf:
         emit(_replace_dosage(buf, source_text, replaced))

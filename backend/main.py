@@ -22,6 +22,7 @@
 import asyncio
 import json
 import os
+import re
 import sys
 import time
 
@@ -139,6 +140,20 @@ def _sse(event: str, data: dict) -> str:
     return f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
 
 
+_SENT_END = re.compile(r"[。！？；\n]")
+
+
+def _split_sentences(text: str):
+    """缓存回放时按句切分，避免一个 token 事件携带整篇报告。"""
+    out, start = [], 0
+    for m in _SENT_END.finditer(text):
+        out.append(text[start:m.end()])
+        start = m.end()
+    if text[start:]:
+        out.append(text[start:])
+    return out
+
+
 @app.post("/chat")
 async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
     if not req.question.strip():
@@ -172,9 +187,13 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
                 # 工作线程 → 事件循环，必须 call_soon_threadsafe
                 loop.call_soon_threadsafe(queue.put_nowait, ("token", sentence))
 
+            def emit_stage(payload: dict):
+                loop.call_soon_threadsafe(queue.put_nowait, ("stage", payload))
+
             def work():
                 try:
-                    box["result"] = run_pipeline_safe(req.question, on_token=emit)
+                    box["result"] = run_pipeline_safe(
+                        req.question, on_token=emit, on_stage=emit_stage)
                 except Exception as e:
                     box["error"] = e
                 finally:
@@ -182,15 +201,17 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
 
             task = asyncio.create_task(asyncio.to_thread(work))
 
-            # 队列里来一句就立刻下发一句，不等整条流水线结束
+            # 队列里来一条就立刻下发一条，不等整条流水线结束
             while True:
-                kind, text = await queue.get()
+                kind, data = await queue.get()
                 if kind is _END:
                     break
+                if kind == "stage":
+                    yield _sse("stage", data)
+                    continue
                 if t_first_token is None:
                     t_first_token = time.time()
-                    yield _sse("stage", {"name": "report", "msg": "正在生成报告…"})
-                yield _sse("token", {"text": text})
+                yield _sse("token", {"text": data})
             await task
 
             if "error" in box:
@@ -240,10 +261,11 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
             }
             cache.set(req.question, payload)
         else:
-            # 缓存回放：整段一次下发，由前端 pump 逐字显示
-            if t_first_token is None:
-                t_first_token = time.time()
-            yield _sse("token", {"text": payload.get("report", "")})
+            # 缓存回放：按句下发（不加人为 sleep），由前端 pump 逐字显示
+            for s in _split_sentences(payload.get("report", "")):
+                if t_first_token is None:
+                    t_first_token = time.time()
+                yield _sse("token", {"text": s})
 
         report = payload.get("report", "")
 

@@ -30,10 +30,18 @@ class AgentState(TypedDict, total=False):
     timing: dict
     trace: list
     on_token: Optional[object]  # 逐句回调：报告节点边生成边下发
+    on_stage: Optional[object]  # 阶段回调：各节点完成时实时通知进度
 
 
 def _stamp(state: AgentState, step: str, t0: float):
     state.setdefault("trace", []).append({"step": step, "ms": round((time.time() - t0) * 1000)})
+
+
+def _notify(state: AgentState, name: str, msg: str):
+    """节点完成时实时上报进度，避免前端在前置阶段长时间空白。"""
+    cb = state.get("on_stage")
+    if cb:
+        cb({"name": name, "msg": msg})
 
 
 # ---------- 节点 ----------
@@ -44,6 +52,7 @@ def node_perception(state: AgentState) -> AgentState:
     state["intent"] = q.get("intent", "闲聊")
     state["entities"] = q.get("entities", {})
     _stamp(state, "perception", t0)
+    _notify(state, "perception", "已理解问题，正在检索知识图谱…")
     return state
 
 
@@ -71,6 +80,7 @@ def node_graph(state: AgentState) -> AgentState:
         state["retrieval"] = _empty_result(f"图谱不可用：{str(e)[:60]}")
         state["route"] = "neo4j-fallback"
     _stamp(state, "retrieval", t0)
+    _notify(state, "retrieval", f"图谱检索 {'命中' if state['retrieval'].get('hit') else '未命中'}，正在推理…")
     return state
 
 
@@ -89,6 +99,7 @@ def node_rag(state: AgentState) -> AgentState:
         state["retrieval"] = _empty_result("RAG 检索暂不可用")
         state["route"] = "rag-fallback"
     _stamp(state, "retrieval", t0)
+    _notify(state, "retrieval", f"图谱检索 {'命中' if state['retrieval'].get('hit') else '未命中'}，正在推理…")
     return state
 
 
@@ -97,6 +108,7 @@ def node_chitchat(state: AgentState) -> AgentState:
     state["retrieval"] = _empty_result("闲聊，无需检索")
     state["route"] = "chitchat"
     _stamp(state, "retrieval", t0)
+    _notify(state, "retrieval", f"图谱检索 {'命中' if state['retrieval'].get('hit') else '未命中'}，正在推理…")
     return state
 
 
@@ -104,6 +116,7 @@ def node_diagnose(state: AgentState) -> AgentState:
     t0 = time.time()
     state["diagnosis"] = diagnose(state["question"], retrieval=state["retrieval"])
     _stamp(state, "diagnosis", t0)
+    _notify(state, "diagnosis", "诊断推理完成，正在生成报告…")
     return state
 
 
@@ -144,12 +157,13 @@ def build_graph():
 app = build_graph()
 
 
-def run_graph(question: str, on_token=None) -> dict:
+def run_graph(question: str, on_token=None, on_stage=None) -> dict:
     t0 = time.time()
     final = app.invoke({
         "question": question,
         "trace": [],
         "on_token": on_token,
+        "on_stage": on_stage,
     })
     return {
         "input": question,

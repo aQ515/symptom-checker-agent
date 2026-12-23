@@ -11,10 +11,11 @@ from neo4j_tools.retriever import _empty_result
 
 
 def run_pipeline_safe(user_text: str, verbose: bool = False, engine: str = None,
-                      on_token=None) -> dict:
+                      on_token=None, on_stage=None) -> dict:
     """统一入口：按 engine 选 LangGraph 状态图或原四角色流水线。
 
-    on_token 为逐句回调，由工作线程调用（main.py 用线程安全队列转发到 SSE）。
+    on_token 为逐句回调、on_stage 为阶段进度回调，均由工作线程调用
+    （main.py 用线程安全队列转发到 SSE）。
     """
     from config import settings
 
@@ -27,11 +28,15 @@ def run_pipeline_safe(user_text: str, verbose: bool = False, engine: str = None,
             emitted[0] = True
             on_token(text)
 
+    def stage(payload):
+        if on_stage:
+            on_stage(payload)
+
     engine = engine or settings.AGENT_ENGINE
     if engine == "langgraph":
         try:
             from backend.graph_flow import run_graph
-            result = run_graph(user_text, on_token=emit)
+            result = run_graph(user_text, on_token=emit, on_stage=stage)
             result["degraded"] = False
             return result
         except Exception:
@@ -44,7 +49,7 @@ def run_pipeline_safe(user_text: str, verbose: bool = False, engine: str = None,
 
     try:
         from agents.pipeline import run_pipeline
-        result = run_pipeline(user_text, verbose=verbose, on_token=emit)
+        result = run_pipeline(user_text, verbose=verbose, on_token=emit, on_stage=stage)
         result["degraded"] = False
         return result
     except Exception as e:

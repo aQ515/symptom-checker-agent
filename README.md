@@ -249,13 +249,16 @@ token 存 localStorage，请求统一由 `authFetch` 附加鉴权头，收到 40
 SSE 事件流示例：
 ```
 event: stage     data: {"name":"perception","msg":"正在理解你的问题并检索图谱…"}
-event: stage     data: {"name":"report","msg":"正在生成报告…"}
+event: stage     data: {"name":"perception","msg":"已理解问题，正在检索知识图谱…"}
+event: stage     data: {"name":"retrieval","msg":"图谱检索 命中，正在推理…"}
+event: stage     data: {"name":"diagnosis","msg":"诊断推理完成，正在生成报告…"}
 event: token     data: {"text":"诊断结论：考虑2型糖尿病。"}
 event: token     data: {"text":"处理建议：就诊内分泌科。"}
 event: token     data: {"text":"风险提示：请遵医嘱。"}
 event: done      data: {"engine":"langgraph","route":"neo4j","sources":[...],"ttft_s":...,"retrieval_detail":{...},"elapsed_s":...}
 ```
-`token` 按整句下发，前端 `pump()` 再以 16ms / 2 字做逐字打字机渲染。
+各节点完成即上报 `stage`，前置阶段不再是空白等待；`token` 按整句下发，
+前端 `pump()` 再以 35ms / 1 字做逐字打字机渲染。
 
 ---
 
@@ -270,6 +273,11 @@ event: done      data: {"engine":"langgraph","route":"neo4j","sources":[...],"tt
 `loop.call_soon_threadsafe` 投递进 `asyncio.Queue` → SSE `token` 事件。
 流水线在 `asyncio.to_thread` 里跑，不阻塞事件循环；回调由工作线程调用，
 所以用 `call_soon_threadsafe` 跨线程投递。
+
+每个节点完成还会走 `on_stage` 实时下发 `stage` 事件（感知 / 检索 / 诊断），
+让前置阶段也有进度反馈，而不是干等到第一个字。`stream_report` 逐句遍历
+句末边界 emit，即使上游一次返回含多句的大 chunk 也不会合并成一个大 token；
+缓存命中同样按句回放，不整段一次下发。
 
 流式护栏：剂量表达式可能被 token 边界切成 `50` + `0mg`，因此不能逐 token
 下发再校验。这里按句末标点（`。！？；\n`）flush，在完整句子上执行

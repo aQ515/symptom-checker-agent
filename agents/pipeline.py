@@ -16,18 +16,25 @@ from neo4j_tools.retriever import graph_retrieve
 
 
 def run_pipeline(user_text: str, verbose: bool = False, use_agent: bool = False,
-                 on_token=None) -> dict:
+                 on_token=None, on_stage=None) -> dict:
     """跑完整四角色流水线，返回结构化结果（含各阶段耗时）。"""
+    def stage(name, msg):
+        if on_stage:
+            on_stage({"name": name, "msg": msg})
+
     t0 = time.time()
     # 1. 感知：意图 + 实体
     query = perceive(user_text)
     t1 = time.time()
+    stage("perception", "已理解问题，正在检索知识图谱…")
     # 2. 图谱检索：疾病档案 / 多症状反查 / 鉴别诊断
     graph_data = graph_retrieve(query)
     t2 = time.time()
+    stage("retrieval", f"图谱检索 {'命中' if graph_data.get('hit') else '未命中'}，正在推理…")
     # 3. 诊断：把检索结果作为事实交给大模型推理（不重复检索）
     diag = diagnose(user_text, retrieval=None if use_agent else graph_data)
     t3 = time.time()
+    stage("diagnosis", "诊断推理完成，正在生成报告…")
     # 4. 报告（流式：逐句回调下发）
     report = stream_report(diag, on_sentence=on_token)
     t4 = time.time()
