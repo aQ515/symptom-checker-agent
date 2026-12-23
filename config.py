@@ -39,6 +39,8 @@ class Settings:
     REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
     CACHE_TTL = int(os.getenv("CACHE_TTL", "600"))       # 缓存 10 分钟
     CACHE_ENABLED = os.getenv("CACHE_ENABLED", "1") == "1"
+    # 缓存命中时按句回放的间隔（秒），让打字机有时间逐字消费
+    CACHE_REPLAY_DELAY = float(os.getenv("CACHE_REPLAY_DELAY", "0.18"))
 
     # ---------- API：会话历史 ----------
     HISTORY_FILE = os.path.join(_ROOT, "backend", "history.json")

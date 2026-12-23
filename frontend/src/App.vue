@@ -123,6 +123,9 @@ function pump(msg: Message) {
     } else {
       typing = false
       streaming.value = false
+      // 打字机把缓冲吐完之前不切 done：否则 done 一到模板就从纯文本
+      // 切成 v-html 渲染全文，缓存命中时会「一口气」刷出整篇报告。
+      if (msg.status === 'streaming') msg.status = 'done'
     }
   }
   tick()
@@ -189,7 +192,7 @@ async function send(text: string) {
             degraded: data.degraded,
             intent: data.intent
           }
-          reply.status = 'done'
+          // 不在这里置 done：等 pump 把缓冲逐字吐完再切换渲染分支
           stage.value = ''
         } else if (ev === 'error') {
           reply.status = 'error'
@@ -256,6 +259,9 @@ async function loadSessions() {
 }
 
 async function openSession(id: string) {
+  // boot 的异步历史加载可能晚于用户提问返回；此时若覆盖 messages，
+  // 会把正在打字机的消息替换成历史里的完整回答（表现为「一口气全文」）。
+  if (streaming.value) return
   sessionId.value = id
   localStorage.setItem('agent_session', id)
   try {

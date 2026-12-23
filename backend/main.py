@@ -261,10 +261,14 @@ async def chat(req: ChatRequest, user: str = Depends(auth.current_user)):
             }
             cache.set(req.question, payload)
         else:
-            # 缓存回放：按句下发（不加人为 sleep），由前端 pump 逐字显示
+            # 缓存回放：按句节流下发，模拟生成节奏。
+            # 缓存命中时若几毫秒内把整篇报告全推给前端，打字机泵来不及
+            # 逐字消费，done 一到达渲染分支切换就会「一口气」刷出全文。
             for s in _split_sentences(payload.get("report", "")):
                 if t_first_token is None:
                     t_first_token = time.time()
+                else:
+                    await asyncio.sleep(settings.CACHE_REPLAY_DELAY)
                 yield _sse("token", {"text": s})
 
         report = payload.get("report", "")

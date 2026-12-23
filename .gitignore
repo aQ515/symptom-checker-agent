@@ -67,4 +67,8 @@ frontend/dist-new/
 frontend/dist-old-bak/
 frontend/dist-preauth-bak/
 frontend/dist-auth-build/
+frontend/dist-stream-fix/
+frontend/dist-final-fix/
+frontend/dist-before-final/
+frontend/dist-prestreamfix-bak/
 frontend/package-lock.json.tmp

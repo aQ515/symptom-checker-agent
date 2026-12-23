@@ -277,7 +277,13 @@ event: done      data: {"engine":"langgraph","route":"neo4j","sources":[...],"tt
 每个节点完成还会走 `on_stage` 实时下发 `stage` 事件（感知 / 检索 / 诊断），
 让前置阶段也有进度反馈，而不是干等到第一个字。`stream_report` 逐句遍历
 句末边界 emit，即使上游一次返回含多句的大 chunk 也不会合并成一个大 token；
-缓存命中同样按句回放，不整段一次下发。
+缓存命中同样按句回放，并按 `CACHE_REPLAY_DELAY`（默认 0.18s）逐句节流，
+不整段一次下发——否则几毫秒内把全文推给前端，打字机泵来不及逐字消费，
+`done` 一到渲染分支切换就会「一口气」刷出整篇。
+
+前端配合两点：`pump()` 把缓冲逐字吐完才把 `status` 置 `done`（避免模板提前
+从纯文本切到 `v-html` 渲染全文）；`openSession()` 在 `streaming` 期间直接
+返回（避免 boot 的异步历史加载覆盖正在打字的消息）。
 
 流式护栏：剂量表达式可能被 token 边界切成 `50` + `0mg`，因此不能逐 token
 下发再校验。这里按句末标点（`。！？；\n`）flush，在完整句子上执行
@@ -303,7 +309,9 @@ event: done      data: {"engine":"langgraph","route":"neo4j","sources":[...],"tt
 
 ### Redis 缓存降级
 `backend/cache.py`：Redis 优先，`ping` 不通自动降级内存字典。
-键 = 问题文本 md5，命中直接流式吐历史答案（25s → 2s）。
+键 = 问题文本 md5（精确匹配，无同义归一），TTL 10 分钟；命中后按句节流
+回放历史答案，跳过完整流水线。当前 `cache: memory`（Redis 未连），
+服务重启会清空缓存。
 Redis 不可用时服务仍可用。
 
 ### 全链路降级
